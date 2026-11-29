@@ -1,27 +1,32 @@
 name: SK RELAX Production Deployment CI/CD
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
       - main
   workflow_dispatch:
 
-# Ensure only one deployment executes at a time to prevent race conditions
+# Prevent concurrent deployments and race conditions on the live server
 concurrency:
   group: production-deployment
   cancel-in-progress: false
 
-# Global environment variables (Non-secret production configuration)
+# Global environment variables (Parameterized for multi-client reusability)
 env:
   VPS_HOST: skrelaxbeautysalonandacademy.cloud
   VPS_PORT: '22'
   VPS_USER: deploy
   TARGET_DIR: /var/www/sk-relax-studio
   SITE_URL: https://skrelaxbeautysalonandacademy.cloud
+  PM2_APP_NAME: sk-relax-api
 
 jobs:
   # =========================================================================
   # JOB 1: Test, Verify & Build Frontend/Backend Artifacts
+  # Runs on GitHub-hosted runner. Code push triggers this immediately.
   # =========================================================================
   build-and-verify:
     name: Build & Verify Artifacts
@@ -48,6 +53,8 @@ jobs:
         run: npm run build
         env:
           VITE_SITE_URL: ${{ env.SITE_URL }}
+          VITE_META_PIXEL_ID: '4741664739454136'
+          VITE_REQUIRE_CONSENT: 'true'
 
       - name: Validate Build Output
         run: |
@@ -66,12 +73,16 @@ jobs:
 
   # =========================================================================
   # JOB 2: Deploy to Hostinger Ubuntu VPS via Secure Helper
+  # Protected by GitHub Environment 'production' (manual approval gate).
   # =========================================================================
   deploy:
     name: Deploy to Production VPS
     needs: build-and-verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: production
+      url: https://skrelaxbeautysalonandacademy.cloud
 
     steps:
       - name: Checkout Source Code
@@ -92,8 +103,19 @@ jobs:
           chmod 700 ~/.ssh
 
           # 1. Install private SSH key
-          echo "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "::error::Secret VPS_SSH_KEY is not configured."
+            exit 1
+          fi
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+
+          # Validate private key format without printing key material
+          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null 2>&1 || {
+            echo "::error::Configured VPS_SSH_KEY is not a valid unencrypted SSH private key."
+            exit 1
+          }
 
           # 2. Install pre-verified SSH known_hosts (prevents MITM attacks without blind scanning)
           if [ -z "$SSH_KNOWN_HOSTS" ]; then
@@ -101,7 +123,7 @@ jobs:
             exit 1
           fi
 
-          echo "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
           # Validate known_hosts entry syntax
@@ -113,7 +135,7 @@ jobs:
       - name: Create Pre-Deployment Release Snapshot on VPS
         run: |
           echo "Triggering pre-deployment snapshot of running application code on $VPS_HOST..."
-          ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+          ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
             "sudo /usr/local/bin/skrelax-deploy.sh --pre-backup"
 
       - name: Synchronize Application Code via Rsync
@@ -121,18 +143,20 @@ jobs:
           echo "Synchronizing verified files to $VPS_USER@$VPS_HOST:$TARGET_DIR..."
 
           # Synchronize code files only.
-          # Explicitly exclude and protect customer data, database JSON, and environment configuration.
+          # Anchored filters guarantee .env, server/data, and public/uploads are immune to modification or deletion.
           rsync -avz \
-            -e "ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o BatchMode=yes" \
-            --exclude='.env' \
-            --exclude='server/data/' \
-            --exclude='public/uploads/' \
-            --exclude='node_modules/' \
-            --exclude='.git/' \
-            --exclude='*.log' \
-            --filter='P .env' \
-            --filter='P server/data/***' \
-            --filter='P public/uploads/***' \
+            -e "ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o BatchMode=yes" \
+            --exclude='/.env' \
+            --exclude='/.env *' \
+            --exclude='/server/data/' \
+            --exclude='/public/uploads/' \
+            --exclude='/node_modules/' \
+            --exclude='/.git/' \
+            --exclude='/*.log' \
+            --filter='P /.env' \
+            --filter='P /.env *' \
+            --filter='P /server/data/***' \
+            --filter='P /public/uploads/***' \
             ./ "$VPS_USER@$VPS_HOST:$TARGET_DIR/"
 
           echo "Rsync completed successfully. Customer uploads and databases remain untouched."
@@ -143,7 +167,7 @@ jobs:
 
           # Execute the narrowly-scoped deployment script via sudo.
           # The deploy user has permission ONLY for this script, with zero access to root PM2 or other clients.
-          ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+          ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
             "sudo /usr/local/bin/skrelax-deploy.sh"
 
       - name: External Public Health Check
@@ -162,3 +186,11 @@ jobs:
           fi
 
           echo "Deployment successfully verified healthy at $SITE_URL."
+
+      - name: Deployment Failure Diagnostics
+        if: failure()
+        run: |
+          echo "::error::Workflow step failed! Collecting server diagnostic logs (non-destructive)..."
+          # Only collect diagnostic status; NEVER trigger an unsafe rollback over network or curl failures
+          ssh -p $VPS_PORT -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "tail -n 35 /var/log/pm2/sk-relax-error.log 2>/dev/null || true" || true

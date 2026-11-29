@@ -1,55 +1,80 @@
 #!/usr/bin/env bash
 # =============================================================================
-# SK RELAX BEAUTY ACADEMY & SALON — AUTOMATED DATABASE & MEDIA BACKUP SCRIPT
+# SK RELAX BEAUTY ACADEMY & SALON — SEPARATED DATABASE & MEDIA BACKUP SCRIPT
 # Prepared by: Cloud Technologies
-# Target: Cron job running daily at 02:00 AM
-# Backs up: server/data/ (JSON DBs) & public/uploads/ (Media Flyers & Videos)
-# Retention: 7 daily backups + 4 weekly backups
+# Target: Cron job running daily at 02:00 AM on Ubuntu VPS
+# Backups:
+#   1. server/data/   -> /var/backups/sk-relax/data-backups/ (JSON DBs)
+#   2. public/uploads/ -> /var/backups/sk-relax/upload-backups/ (Media Flyers & Videos)
 # =============================================================================
 
-set -e
+set -euo pipefail
 
-BACKUP_ROOT="/var/backups/sk-relax"
-APP_DIR="/var/www/sk-relax-studio"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-BACKUP_ARCHIVE="$BACKUP_ROOT/skrelax_backup_$TIMESTAMP.tar.gz"
+BACKUP_ROOT="${SK_BACKUP_ROOT:-/var/backups/sk-relax}"
+APP_DIR="${SK_APP_DIR:-/var/www/sk-relax-studio}"
+TIMESTAMP="$(date +'%Y%m%d_%H%M%S')"
 
-# Ensure backup directory exists with restricted permissions (0700)
-mkdir -p "$BACKUP_ROOT"
-chmod 700 "$BACKUP_ROOT"
+DATA_DIR="$APP_DIR/server/data"
+UPLOADS_DIR="$APP_DIR/public/uploads"
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting SK Relax automated backup..."
+DATA_BACKUP_DIR="$BACKUP_ROOT/data-backups"
+UPLOADS_BACKUP_DIR="$BACKUP_ROOT/upload-backups"
 
-# 1. Verify source directories exist
-if [ ! -d "$APP_DIR/server/data" ] || [ ! -d "$APP_DIR/public/uploads" ]; then
-    echo "[ERROR] Required source directories missing in $APP_DIR. Aborting."
-    exit 1
-fi
+DATA_ARCHIVE="$DATA_BACKUP_DIR/skrelax_data_${TIMESTAMP}.tar.gz"
+UPLOADS_ARCHIVE="$UPLOADS_BACKUP_DIR/skrelax_uploads_${TIMESTAMP}.tar.gz"
 
-# 2. Create timestamped gzip archive
-tar -czf "$BACKUP_ARCHIVE" -C "$APP_DIR" server/data public/uploads
+# Ensure backup directories exist with restricted root-only permissions (0700)
+mkdir -p "$DATA_BACKUP_DIR" "$UPLOADS_BACKUP_DIR"
+chmod 700 "$BACKUP_ROOT" "$DATA_BACKUP_DIR" "$UPLOADS_BACKUP_DIR"
 
-# 3. Verify backup archive integrity
-if [ -f "$BACKUP_ARCHIVE" ] && [ -s "$BACKUP_ARCHIVE" ]; then
-    SIZE=$(du -sh "$BACKUP_ARCHIVE" | cut -f1)
-    echo "[SUCCESS] Backup created successfully: $BACKUP_ARCHIVE ($SIZE)"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting SK RELAX separated production backup..."
+
+# -----------------------------------------------------------------------------
+# 1. DATABASE BACKUP (server/data/)
+# -----------------------------------------------------------------------------
+if [ -d "$DATA_DIR" ]; then
+    TMP_DATA="${DATA_BACKUP_DIR}/tmp_data_$$.tar.gz"
+    tar -czf "$TMP_DATA" -C "$APP_DIR" server/data
+    
+    # Verify archive integrity
+    if tar -tzf "$TMP_DATA" >/dev/null 2>&1; then
+        mv -f "$TMP_DATA" "$DATA_ARCHIVE"
+        DATA_SIZE=$(du -sh "$DATA_ARCHIVE" | cut -f1)
+        echo "[SUCCESS] Database backup verified: $DATA_ARCHIVE ($DATA_SIZE)"
+    else
+        echo "[ERROR] Database archive integrity check failed!" >&2
+        rm -f "$TMP_DATA"
+        exit 1
+    fi
 else
-    echo "[ERROR] Backup failed or archive is empty!"
-    exit 1
+    echo "[WARNING] Database directory $DATA_DIR does not exist. Skipping database backup."
 fi
 
-# 4. Retention Policy: Keep last 14 backup archives, prune older ones
-find "$BACKUP_ROOT" -name "skrelax_backup_*.tar.gz" -type f -mtime +14 -delete
-
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Backup and rotation complete."
+# -----------------------------------------------------------------------------
+# 2. MEDIA UPLOADS BACKUP (public/uploads/)
+# -----------------------------------------------------------------------------
+if [ -d "$UPLOADS_DIR" ]; then
+    TMP_UPLOADS="${UPLOADS_BACKUP_DIR}/tmp_uploads_$$.tar.gz"
+    tar -czf "$TMP_UPLOADS" -C "$APP_DIR" public/uploads
+    
+    # Verify archive integrity
+    if tar -tzf "$TMP_UPLOADS" >/dev/null 2>&1; then
+        mv -f "$TMP_UPLOADS" "$UPLOADS_ARCHIVE"
+        UPLOADS_SIZE=$(du -sh "$UPLOADS_ARCHIVE" | cut -f1)
+        echo "[SUCCESS] Media uploads backup verified: $UPLOADS_ARCHIVE ($UPLOADS_SIZE)"
+    else
+        echo "[ERROR] Media uploads archive integrity check failed!" >&2
+        rm -f "$TMP_UPLOADS"
+        exit 1
+    fi
+else
+    echo "[WARNING] Uploads directory $UPLOADS_DIR does not exist. Skipping uploads backup."
+fi
 
 # -----------------------------------------------------------------------------
-# RESTORATION INSTRUCTIONS:
-# To restore from a backup:
-#   1. Stop the application: pm2 stop sk-relax-api
-#   2. Untar the archive:
-#      tar -xzf /var/backups/sk-relax/skrelax_backup_YYYYMMDD_HHMMSS.tar.gz -C /var/www/sk-relax-studio/
-#   3. Verify permissions:
-#      chmod -R 775 /var/www/sk-relax-studio/server/data /var/www/sk-relax-studio/public/uploads
-#   4. Restart application: pm2 restart sk-relax-api
+# 3. RETENTION POLICY: Keep 30 days of DB backups, 14 days of uploads
 # -----------------------------------------------------------------------------
+find "$DATA_BACKUP_DIR" -name "skrelax_data_*.tar.gz" -type f -mtime +30 -delete 2>/dev/null || true
+find "$UPLOADS_BACKUP_DIR" -name "skrelax_uploads_*.tar.gz" -type f -mtime +14 -delete 2>/dev/null || true
+
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Separated backup and retention rotation completed."

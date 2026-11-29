@@ -7,6 +7,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Node & Build Outputs
 node_modules
 dist
 dist-ssr
@@ -23,15 +24,27 @@ dist-ssr
 *.sln
 *.sw?
 
-# Large archives and raw uncompressed frames
-*.zip
-
-# Environment variables and secrets
+# Environment Variables & Secrets
 .env
 .env.*
 !.env.example
 
-# Local Backups & Archives
+# Private SSH Keys & Host Credential Files
+id_*
+*.pem
+*.key
+*.pub
+known_hosts*
+
+# Production Database & Dynamic Customer Uploads
+server/data/
+public/uploads/
+
+# Local Backup Archives & Snapshots
 backups/
 archive/
-
+*.tar.gz
+*.tar
+*.gz
+*.zip
+*.bak
