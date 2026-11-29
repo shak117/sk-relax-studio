@@ -1,6 +1,6 @@
 /**
  * SITEMAP GENERATOR SCRIPT FOR SK RELAX BEAUTY ACADEMY & SALON
- * Reads VITE_SITE_URL (or defaults to https://skrelaxbeauty.com)
+ * Reads VITE_SITE_URL (or defaults to https://skrelaxbeautysalonandacademy.cloud)
  * and generates a clean, valid XML sitemap including public pages
  * and dynamically published Academy Batches from the database.
  */
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const baseUrl = (process.env.VITE_SITE_URL || 'https://skrelaxbeauty.com').replace(/\/+$/, '');
+const baseUrl = (process.env.VITE_SITE_URL || 'https://skrelaxbeautysalonandacademy.cloud').replace(/\/+$/, '');
 
 // Static Core Pages
 const corePages = [

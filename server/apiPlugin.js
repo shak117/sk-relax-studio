@@ -570,8 +570,8 @@ export const apiMiddlewareHandler = async (req, res, next = () => {}) => {
   const origin = req.headers['origin'];
   const isProd = (process.env.NODE_ENV || 'production') === 'production';
   const allowedOrigins = [
-    'https://skrelaxbeauty.com',
-    'https://www.skrelaxbeauty.com',
+    'https://skrelaxbeautysalonandacademy.cloud',
+    'https://www.skrelaxbeautysalonandacademy.cloud',
     (process.env.VITE_SITE_URL || '').replace(/\/+$/, ''),
     process.env.ALLOWED_ORIGIN
   ].filter(Boolean);

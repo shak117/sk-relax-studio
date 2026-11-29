@@ -12,4 +12,4 @@ Disallow: /admin
 Disallow: /api/
 
 # Official Sitemap Location
-Sitemap: https://skrelaxbeauty.com/sitemap.xml
+Sitemap: https://skrelaxbeautysalonandacademy.cloud/sitemap.xml

@@ -9,7 +9,7 @@ export function getBaseSiteUrl(): string {
   if (typeof window !== 'undefined' && import.meta.env.VITE_SITE_URL) {
     return import.meta.env.VITE_SITE_URL.replace(/\/+$/, '');
   }
-  return 'https://skrelaxbeauty.com';
+  return 'https://skrelaxbeautysalonandacademy.cloud';
 }
 
 /**

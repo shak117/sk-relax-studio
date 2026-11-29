@@ -650,14 +650,14 @@ async function runGateVerification() {
       path: '/api/services',
       method: 'GET',
       headers: {
-        'Origin': 'https://skrelaxbeauty.com'
+        'Origin': 'https://skrelaxbeautysalonandacademy.cloud'
       }
     });
     const goodAcao = goodOriginRes.headers['access-control-allow-origin'];
-    const corsAllowsLegitimate = goodAcao === 'https://skrelaxbeauty.com';
+    const corsAllowsLegitimate = goodAcao === 'https://skrelaxbeautysalonandacademy.cloud';
 
     record('CORS Blocks Untrusted Origin', corsBlocksMalicious, `Origin https://malicious-phishing-site.com received: ${badAcao || 'None (Blocked)'}`);
-    record('CORS Allows Production Domain', corsAllowsLegitimate, `Origin https://skrelaxbeauty.com received: ${goodAcao}`);
+    record('CORS Allows Production Domain', corsAllowsLegitimate, `Origin https://skrelaxbeautysalonandacademy.cloud received: ${goodAcao}`);
   } catch (err) {
     record('CORS Enforcement', false, err.message);
   }
