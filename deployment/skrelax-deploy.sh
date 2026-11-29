@@ -117,7 +117,7 @@ perform_deterministic_rollback() {
 
   # Re-enforce granular permissions
   chown "$DEPLOY_USER:$WEB_GROUP" "$APP_DIR" 2>/dev/null || true
-  for code_dir in dist scripts src api deployment audit-report .github; do
+  for code_dir in dist scripts src api deployment audit-report scratch .github; do
     if [ -e "$APP_DIR/$code_dir" ]; then
       chown -R "$DEPLOY_USER:$WEB_GROUP" "$APP_DIR/$code_dir" 2>/dev/null || true
     fi
@@ -192,8 +192,10 @@ case "$ACTION" in
       fi
 
       # Atomic rename: move verified archive into permanent and rollback slots
+      chmod 600 "$TMP_ARCHIVE"
       mv -f "$TMP_ARCHIVE" "$HISTORY_ARCHIVE"
       cp -f "$HISTORY_ARCHIVE" "$ROLLBACK_ARCHIVE"
+      chmod 600 "$HISTORY_ARCHIVE" "$ROLLBACK_ARCHIVE"
 
       # Prune older snapshots beyond retention limit
       ls -t "${SNAPSHOT_DIR}"/pre_deploy_*.tar.gz 2>/dev/null | tail -n +$((MAX_SNAPSHOTS + 1)) | xargs -r rm -f
@@ -224,7 +226,7 @@ case "$ACTION" in
     echo ">>> [1/4] Enforcing granular security permissions..."
     # 1. Base directory and application code owned by deploy:www-data
     chown "$DEPLOY_USER:$WEB_GROUP" "$APP_DIR"
-    for code_dir in dist scripts src api deployment audit-report .github; do
+    for code_dir in dist scripts src api deployment audit-report scratch .github; do
       if [ -e "$APP_DIR/$code_dir" ]; then
         chown -R "$DEPLOY_USER:$WEB_GROUP" "$APP_DIR/$code_dir"
       fi
